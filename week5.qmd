@@ -1,0 +1,31 @@
+---
+title: "week5"
+format: html
+author: Lucie Kern
+---
+
+### Demo 
+```{r}
+testfun <- function(sometext) {print(sometext)} 
+
+testfun("this function does slighlty more but still not much ")
+
+```
+
+```{r}
+my_age <- function(birthday, output_unit ="auto") {
+  today <- Sys.Date() 
+  difftime(today,birthday, units = output_unit)
+}
+
+my_age("1996-02-11", "weeks")
+
+
+```
+
+### Task 1 : Write your own functions 
+
+```{r}
+
+```
+
