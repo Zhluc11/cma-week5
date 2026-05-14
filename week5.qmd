@@ -4,6 +4,17 @@ format: html
 author: Lucie Kern
 ---
 
+##### Load packages
+```{r}
+library(readr)
+library(tidyverse)
+library(lubridate)
+library(sf)
+library(dplyr)
+library(ggplot2)
+```
+
+
 ### Demo 
 ```{r}
 testfun <- function(sometext) {print(sometext)} 
@@ -26,6 +37,206 @@ my_age("1996-02-11", "weeks")
 ### Task 1 : Write your own functions 
 
 ```{r}
+# BMI function
+bmi_func <- function(weight_kg, height_m) {
+  weight_kg / height_m^2
+}
 
+bmi_func(weight_kg = 55, height_m = 1.63)
+
+
+# Celsius to Fahrenheit function
+celsius_to_fahrenheit <- function(celsius) {
+  celsius * 9/5 + 32
+}
+
+celsius_to_fahrenheit(celsius = 20)
+
+# Euclidean distance function
+euclidean_distance <- function(x1, y1, x2, y2) {
+  sqrt((x2 - x1)^2 + (y2 - y1)^2)
+}
+
+euclidean_distance(x1 = 0, y1 = 0, x2 = 3, y2 = 4)
 ```
 
+### Task 2 : Prepare Analysis
+```{r}
+#import data
+wildschwein <- read_delim("wildschwein_BE_2056.csv")
+
+#filter 
+wildschwein_filter <- wildschwein |>
+  st_as_sf(coords = c("E", "N"), crs = 2056, remove = FALSE) |> 
+  mutate(DatetimeUTC = ymd_hms(DatetimeUTC)) |>
+  filter(
+    TierName %in% c("Rosa", "Sabi"),
+    DatetimeUTC >= ymd_hms("2015-04-01 00:00:00"),
+    DatetimeUTC <= ymd_hms("2015-04-15 23:59:59")
+  )
+
+#check
+wildschwein_filter |> 
+  count(TierName)
+
+range(wildschwein_filter$DatetimeUTC)
+```
+
+### Task 3: Create Join Key
+
+
+```{r}
+# round the tiemstamps to the nearest multiple of 15 
+wildschwein_filter <- wildschwein_filter %>%
+  mutate(DatetimeRound = round_date(DatetimeUTC, unit = "15 minutes"))
+
+wildschwein_filter %>%
+  select(TierID, TierName, CollarID, DatetimeUTC, E, N, DatetimeRound) %>%
+  head()
+```
+
+### Task 4: Measuring distance at concurrent locations
+
+
+```{r}
+#split inro one data.frame per animal 
+sabi <- wildschwein_filter |> 
+  filter(TierName == "Sabi")
+
+rosa <- wildschwein_filter |> 
+  filter(TierName == "Rosa")
+
+
+#join by key created
+boar_joined <- inner_join(
+  st_drop_geometry(sabi),
+  st_drop_geometry(rosa),
+  by = "DatetimeRound",
+  suffix = c("_sabi", "_rosa")
+)
+
+
+# calculate the distance between the 2 objects 
+
+boar_joined <- boar_joined |> 
+  mutate(
+    distance_m = euclidean_distance(
+      x1 = E_sabi,
+      y1 = N_sabi,
+      x2 = E_rosa,
+      y2 = N_rosa
+    )
+  )
+
+#Define meetings
+#A meeting happens when distance is less than or equal to 100 meters.
+boar_joined <- boar_joined |> 
+  mutate(
+    meet = distance_m <= 100
+  )
+
+# how many meetings there were ? 
+boar_joined |> 
+  count(meet)
+
+#view meeting rows
+
+meets <- boar_joined |> 
+  filter(meet == TRUE)
+
+meets
+
+```
+ 
+ 
+ ### Visualize Data
+ 
+```{r}
+ggplot() +
+  # Regular locations: Rosa
+  geom_point(
+    data = rosa,
+    aes(x = E, y = N, color = "rosa"),
+    alpha = 0.25,
+    size = 1.5
+  ) +
+  # Regular locations: Sabi
+  geom_point(
+    data = sabi,
+    aes(x = E, y = N, color = "sabi"),
+    alpha = 0.25,
+    size = 1.5
+  ) +
+  # Meets: Rosa
+  geom_point(
+    data = meets,
+    aes(x = E_rosa, y = N_rosa, shape = "rosa"),
+    color = "red",
+    size = 2
+  ) +
+  # Meets: Sabi
+  geom_point(
+    data = meets,
+    aes(x = E_sabi, y = N_sabi, shape = "sabi"),
+    color = "darkcyan",
+    size = 2
+  ) +
+  labs(
+    title = "Meeting locations of Rosa and Sabi",
+    x = "E",
+    y = "N",
+    color = "Regular Locations",
+    shape = "Meets"
+  ) +
+  coord_equal() +
+  theme_minimal()
+
+```
+ 
+ ### Task 6 (optional): Visualize data as timecube with plotly
+```{r}
+library(plotly)
+
+plot_ly() |> 
+  # Sabi trajectory
+  add_trace(
+    data = sabi,
+    x = ~E,
+    y = ~N,
+    z = ~DatetimeUTC,
+    type = "scatter3d",
+    mode = "lines",
+    name = "Sabi"
+  ) |> 
+  # Rosa trajectory
+  add_trace(
+    data = rosa,
+    x = ~E,
+    y = ~N,
+    z = ~DatetimeUTC,
+    type = "scatter3d",
+    mode = "lines",
+    name = "Rosa"
+  ) |> 
+  # meet locations based on Sabi coordinates
+  add_trace(
+    data = meets,
+    x = ~E_sabi,
+    y = ~N_sabi,
+    z = ~DatetimeRound,
+    type = "scatter3d",
+    mode = "markers",
+    name = "Meets",
+    marker = list(size = 5)
+  ) |> 
+  layout(
+    title = "Space-time cube of meeting patterns between Sabi and Rosa",
+    scene = list(
+      xaxis = list(title = "E"),
+      yaxis = list(title = "N"),
+      zaxis = list(title = "Time")
+    )
+  )
+
+```
+ 
